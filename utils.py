@@ -39,16 +39,21 @@
 #  Adapted for Cloudera Anywhere Cloud (AWC) on GCP, Python 3.11.
 #***************************************************************************/
 
-"""Shared configuration and data-generation helpers for the AWC MLOps HOL."""
+"""
+Shared helpers for the AWC MLOps HOL.
+
+- get_config():  reads your user id and Data Connection name from
+                 project environment variables.
+- IotDataGen:    generates the synthetic IoT data (pandas) and reads/writes
+                 it as an Iceberg table through the Impala Data Connection.
+"""
 
 import os
 import re
 from dataclasses import dataclass
 
-import dbldatagen as dg
-from pyspark.sql import DataFrame, SparkSession
-from pyspark.sql import functions as F
-from pyspark.sql.types import IntegerType
+import numpy as np
+import pandas as pd
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +91,7 @@ def get_config() -> LabConfig:
 
     PROJECT_USER    (optional) user id used to isolate your database/table/model.
     PROJECT_OWNER   (set by the platform) fallback when PROJECT_USER is not set.
-    CONNECTION_NAME (required) name of the Spark Data Connection.
+    CONNECTION_NAME (required) name of the Impala Data Connection.
     """
     raw_user = os.environ.get("PROJECT_USER") or os.environ.get("PROJECT_OWNER")
     if not raw_user:
@@ -99,111 +104,160 @@ def get_config() -> LabConfig:
     if not connection_name:
         raise EnvironmentError(
             "CONNECTION_NAME is not set. Add it as a project environment variable "
-            "(Project Settings > Advanced) using the Data Connection name from "
-            "your workshop lead."
+            "(Project Settings > Advanced), e.g. 'Base Cluster - Impala'."
         )
 
     return LabConfig(username=_sanitize(raw_user), connection_name=connection_name)
 
 
 # ---------------------------------------------------------------------------
-# IoT fleet data generation
+# IoT fleet data
 # ---------------------------------------------------------------------------
+
+# Column name -> Impala type. Order defines the table layout.
+IOT_SCHEMA = {
+    "id": "BIGINT",
+    "device_id": "STRING",
+    "manufacturer": "STRING",
+    "event_type": "STRING",
+    "event_ts": "TIMESTAMP",
+    "longitude": "DOUBLE",
+    "latitude": "DOUBLE",
+    "iot_signal_1": "INT",
+    "iot_signal_2": "INT",
+    "iot_signal_3": "INT",
+    "iot_signal_4": "INT",
+    "iot_failure": "INT",
+}
+
 
 class IotDataGen:
     """Generate synthetic IoT fleet data and persist it as an Iceberg table."""
 
     MANUFACTURERS = ["New World Corp", "AI Inc.", "Hot Data Ltd"]
     EVENT_TYPES = ["system ok", "system malfunction", "gas below 5%", "tires low"]
+    DEVICE_SEED = 42          # fixed so the same fleet of devices is used in every batch
+    INSERT_BATCH_SIZE = 500   # rows per INSERT statement
 
     def __init__(self, config: LabConfig):
         self.config = config
+        self._conn = None
 
-    def createSparkConnection(self) -> SparkSession:
-        """Create a Spark session through the AI Workbench Data Connection."""
-        from pyspark import SparkContext
-        SparkContext.setSystemProperty("spark.executor.cores", "2")
-        SparkContext.setSystemProperty("spark.executor.memory", "4g")
+    # -- Connection ---------------------------------------------------------
 
-        import cml.data_v1 as cmldata  # available inside AI Workbench runtimes
-        conn = cmldata.get_connection(self.config.connection_name)
-        return conn.get_spark_session()
+    def connection(self):
+        """Return (and cache) the AI Workbench Impala Data Connection."""
+        if self._conn is None:
+            import cml.data_v1 as cmldata  # available inside AI Workbench runtimes
+            self._conn = cmldata.get_connection(self.config.connection_name)
+        return self._conn
 
-    def dataGen(self, spark: SparkSession, data_rows: int = 1440,
-                partitions_requested: int = 1, with_label: bool = True) -> DataFrame:
+    def execute(self, sql: str) -> None:
+        """Run a SQL statement (DDL/DML) on Impala."""
+        cursor = self.connection().get_cursor()
+        try:
+            cursor.execute(sql)
+        finally:
+            cursor.close()
+
+    def query(self, sql: str) -> pd.DataFrame:
+        """Run a SELECT on Impala and return a pandas DataFrame."""
+        return self.connection().get_pandas_dataframe(sql)
+
+    # -- Data generation ----------------------------------------------------
+
+    def dataGen(self, data_rows: int = 1440, start_id: int = 0) -> pd.DataFrame:
         """
-        Build a Spark DataFrame of IoT events: one row per minute for one day,
-        spread across data_rows/36 devices.
-
-        with_label=True adds the iot_failure target (~10% positive).
+        Build a DataFrame of IoT events: one row per minute starting
+        2023-12-01 01:00, spread across data_rows/36 devices (40 by default).
+        iot_failure is the target (~10% positive).
         """
-        spec = (
-            dg.DataGenerator(spark, name="device_data_set", rows=data_rows,
-                             partitions=partitions_requested)
-            .withIdOutput()
-            .withColumn("internal_device_id", "long", minValue=0x1000000000000,
-                        uniqueValues=int(data_rows / 36), omit=True, baseColumnType="hash")
-            .withColumn("device_id", "string", format="0x%013x", baseColumn="internal_device_id")
-            .withColumn("manufacturer", "string", values=self.MANUFACTURERS,
-                        baseColumn="internal_device_id")
-            .withColumn("model_ser", "integer", minValue=1, maxValue=11, baseColumn="device_id",
-                        baseColumnType="hash", omit=True)
-            .withColumn("event_type", "string", values=self.EVENT_TYPES, random=True)
-            .withColumn("event_ts", "timestamp", begin="2023-12-01 01:00:00",
-                        end="2023-12-01 23:59:00", interval="1 minute", random=False)
-            .withColumn("longitude", "float", expr="rand() + -93.6295")
-            .withColumn("latitude", "float", expr="rand() + 41.5949")
-            .withColumn("iot_signal_1", "integer", minValue=1, maxValue=10, random=True)
-            .withColumn("iot_signal_3", "integer", minValue=50, maxValue=55, random=True)
-            .withColumn("iot_signal_4", "integer", minValue=100, maxValue=107, random=True)
-        )
-        if with_label:
-            spec = spec.withColumn("iot_failure", "string", values=["0", "1"],
-                                   weights=[9, 1], random=True)
+        rng = np.random.default_rng()
 
-        df = spec.build()
-        if with_label:
-            df = df.withColumn("iot_failure", F.col("iot_failure").cast(IntegerType()))
+        # Fleet of devices: stable ids and manufacturer per device
+        n_devices = max(1, data_rows // 36)
+        device_rng = np.random.default_rng(self.DEVICE_SEED)
+        device_ids = [f"0x{v:013x}" for v in
+                      device_rng.integers(0x1000000000000, 0xFFFFFFFFFFFFF, size=n_devices)]
+        device_mfr = [self.MANUFACTURERS[i % len(self.MANUFACTURERS)] for i in range(n_devices)]
+        device_idx = rng.integers(0, n_devices, size=data_rows)
+
+        # One event per minute between 01:00 and 23:59, wrapping if rows exceed a day
+        minutes_in_window = 23 * 60
+        offsets = pd.to_timedelta(np.arange(data_rows) % minutes_in_window, unit="min")
+
+        df = pd.DataFrame({
+            "id": np.arange(start_id, start_id + data_rows, dtype="int64"),
+            "device_id": [device_ids[i] for i in device_idx],
+            "manufacturer": [device_mfr[i] for i in device_idx],
+            "event_type": rng.choice(self.EVENT_TYPES, size=data_rows),
+            "event_ts": pd.Timestamp("2023-12-01 01:00:00") + offsets,
+            "longitude": rng.random(data_rows) - 93.6295,
+            "latitude": rng.random(data_rows) + 41.5949,
+            "iot_signal_1": rng.integers(1, 11, size=data_rows),      # 1..10
+            "iot_signal_3": rng.integers(50, 56, size=data_rows),     # 50..55
+            "iot_signal_4": rng.integers(100, 108, size=data_rows),   # 100..107
+            "iot_failure": rng.choice([0, 1], p=[0.9, 0.1], size=data_rows),
+        })
         return df
 
-    def addCorrelatedColumn(self, df: DataFrame) -> DataFrame:
+    def addCorrelatedColumn(self, df: pd.DataFrame) -> pd.DataFrame:
         """Add iot_signal_2 = iot_signal_1 + random integer in [0, 2]."""
-        return df.withColumn(
-            "iot_signal_2",
-            (F.col("iot_signal_1") + F.floor(F.rand() * 3)).cast(IntegerType()),
-        )
+        rng = np.random.default_rng()
+        df = df.copy()
+        df["iot_signal_2"] = df["iot_signal_1"] + rng.integers(0, 3, size=len(df))
+        return df[list(IOT_SCHEMA)]  # enforce column order
 
-    def dropDatabase(self, spark: SparkSession) -> None:
+    # -- Database / table ---------------------------------------------------
+
+    def dropDatabase(self) -> None:
         """Drop this participant's database (and its tables) from a previous run."""
         print(f"Dropping database (if exists): {self.config.dbname}")
-        spark.sql(f"DROP DATABASE IF EXISTS {self.config.dbname} CASCADE")
+        self.execute(f"DROP DATABASE IF EXISTS {self.config.dbname} CASCADE")
 
-    def createDatabase(self, spark: SparkSession) -> None:
+    def createDatabase(self) -> None:
         """Create this participant's database."""
-        spark.sql(f"CREATE DATABASE IF NOT EXISTS {self.config.dbname}")
-        spark.sql(f"SHOW DATABASES LIKE '{self.config.dbname}'").show(truncate=False)
+        print(f"Creating database: {self.config.dbname}")
+        self.execute(f"CREATE DATABASE IF NOT EXISTS {self.config.dbname}")
 
-    def createOrAppend(self, spark: SparkSession, df: DataFrame) -> None:
-        """Append to the Iceberg table if it exists, otherwise create it."""
+    def createTable(self) -> None:
+        """Create the Iceberg table if it does not exist."""
+        columns = ",\n  ".join(f"{name} {dtype}" for name, dtype in IOT_SCHEMA.items())
+        print(f"Creating Iceberg table (if not exists): {self.config.table_fqn}")
+        self.execute(
+            f"CREATE TABLE IF NOT EXISTS {self.config.table_fqn} (\n  {columns}\n) "
+            f"STORED AS ICEBERG"
+        )
+
+    def insertRows(self, df: pd.DataFrame) -> None:
+        """Append the DataFrame to the Iceberg table in batches of INSERT ... VALUES."""
+        total = len(df)
+        for start in range(0, total, self.INSERT_BATCH_SIZE):
+            chunk = df.iloc[start:start + self.INSERT_BATCH_SIZE]
+            values = ",\n".join(self._row_to_sql(row) for row in chunk.itertuples(index=False))
+            self.execute(f"INSERT INTO {self.config.table_fqn} VALUES\n{values}")
+            print(f"  inserted rows {start + 1}-{start + len(chunk)} of {total}")
+
+    @staticmethod
+    def _row_to_sql(row) -> str:
+        r = row._asdict()
+        return (
+            f"({int(r['id'])}, '{r['device_id']}', '{r['manufacturer']}', "
+            f"'{r['event_type']}', CAST('{r['event_ts']:%Y-%m-%d %H:%M:%S}' AS TIMESTAMP), "
+            f"{float(r['longitude'])}, {float(r['latitude'])}, "
+            f"{int(r['iot_signal_1'])}, {int(r['iot_signal_2'])}, "
+            f"{int(r['iot_signal_3'])}, {int(r['iot_signal_4'])}, {int(r['iot_failure'])})"
+        )
+
+    def validateTable(self) -> None:
+        """Print row count, sample rows and label balance."""
         table = self.config.table_fqn
-        if spark.catalog.tableExists(table):
-            print(f"Appending {df.count()} rows to existing table {table}")
-            df.writeTo(table).append()
-        else:
-            print(f"Creating Iceberg table {table}")
-            (df.writeTo(table)
-               .using("iceberg")
-               .tableProperty("write.format.default", "parquet")
-               .create())
-
-    def validateTable(self, spark: SparkSession) -> None:
-        """Print table listing, schema, row count, sample rows and label balance."""
-        table = self.config.table_fqn
-        spark.sql(f"SHOW TABLES FROM {self.config.dbname}").show(truncate=False)
-
-        df = spark.table(table)
-        df.printSchema()
-        print(f"Row count: {df.count()}")
-        df.show(5, truncate=False)
-        if "iot_failure" in df.columns:
-            df.groupBy("iot_failure").count().orderBy("iot_failure").show()
+        print(f"\nValidating {table}")
+        count = self.query(f"SELECT COUNT(*) AS row_count FROM {table}")
+        print(f"Row count: {int(count.iloc[0, 0])}\n")
+        print(self.query(f"SELECT * FROM {table} ORDER BY id LIMIT 5").to_string(index=False))
+        print()
+        print(self.query(
+            f"SELECT iot_failure, COUNT(*) AS n FROM {table} "
+            f"GROUP BY iot_failure ORDER BY iot_failure"
+        ).to_string(index=False))

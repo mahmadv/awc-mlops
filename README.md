@@ -28,7 +28,7 @@ REST endpoint, then retrain and redeploy it as new data arrives.
 ## Prerequisites
 
 - An AWC environment on GCP with an **AI Workbench** workspace.
-- A **Spark Data Connection** to the environment's data lake. Your workshop lead will give you its name.
+- An **Impala Data Connection** available to your project, e.g. `Base Cluster - Impala`.
 - Internet access from the workspace, so `pip` can reach PyPI.
 - Basic familiarity with Python, git and a Unix terminal.
 
@@ -38,9 +38,16 @@ REST endpoint, then retrain and redeploy it as new data arrives.
 .
 ├── README.md          # Lab instructions (this file)
 ├── requirements.txt   # Python dependencies (Python 3.11)
-├── utils.py           # Shared config + IoT data generator
+├── utils.py           # Helper code used by the scripts (you don't edit or run it)
 └── 00_datagen.py      # Step 1: generate data into an Iceberg table
 ```
+
+`utils.py` holds shared code:
+- Reading your settings from project environment variables.
+- Generating the IoT data.
+- Talking to Impala.
+
+The numbered scripts import it. You only run the numbered scripts.
 
 ---
 
@@ -49,35 +56,30 @@ REST endpoint, then retrain and redeploy it as new data arrives.
 ### 0.1 Create the project
 
 1. In AI Workbench, click **Projects → New Project**.
-2. Give it a unique name that includes your username, for example `mlops-hol-jdoe`.
-3. Under **Initial Setup**, choose **Git** and paste this repository's URL:
+2. Give it a unique name that includes your username, for example `awc-mlops-jdoe`.
+3. Under **Initial Setup**, choose **Git** and paste:
    ```
-   <REPO_GIT_URL>
+   https://github.com/mahmadv/awc-mlops.git
    ```
-4. Under **Runtimes**, remove the defaults and add:
-
-   | Editor | Kernel | Edition |
-   |---|---|---|
-   | Workbench | Python 3.11 | Standard |
-   | JupyterLab | Python 3.11 | Standard |
-
+4. Under **Runtimes**, add **Workbench, Python 3.11, Standard**.
 5. Click **Create Project**.
 
 ### 0.2 Set project environment variables
 
-Go to **Project Settings → Advanced** and add:
+1. Find your connection name in **Project Settings → Data Connections**. Use the connection of type **Impala**, e.g. `Base Cluster - Impala`.
+2. Go to **Project Settings → Advanced → Environment Variables** and add:
 
-| Name | Value | Required |
-|---|---|---|
-| `CONNECTION_NAME` | The Spark Data Connection name from your workshop lead | Yes |
-| `PROJECT_USER` | A unique id for yourself, e.g. `jdoe` | Optional |
+   | Name | Value | Required |
+   |---|---|---|
+   | `CONNECTION_NAME` | Your Impala connection name, e.g. `Base Cluster - Impala` | Yes |
+   | `PROJECT_USER` | A unique id for yourself, e.g. `jdoe` | Optional |
+
+3. Click **Submit**. New sessions pick up the variables; restart any session that's already running.
 
 The scripts use `PROJECT_USER` to name your database, table and (later) model, so several
 participants can share one workspace without collisions. If you don't set it, your platform
 username (`PROJECT_OWNER`) is used. Names are lowercased, and any character other than
 letters, digits and `_` becomes `_`.
-
-Click **Submit**. New sessions pick up the variables; restart any session that's already running.
 
 ### 0.3 Install dependencies
 
@@ -88,10 +90,8 @@ Click **Submit**. New sessions pick up the variables; restart any session that's
    | Editor | Workbench |
    | Kernel | Python 3.11 |
    | Edition | Standard |
-   | Spark add-on | Spark 3.5 (3.4 minimum) |
+   | Spark | Off (not needed) |
    | Resource profile | 2 vCPU / 4 GiB memory / 0 GPU |
-
-   > Python 3.11 needs Spark **3.4 or later**. Older Spark add-ons don't support it.
 
 2. Open the session **Terminal** and run:
    ```bash
@@ -99,7 +99,7 @@ Click **Submit**. New sessions pick up the variables; restart any session that's
    ```
    This takes a few minutes. You only need to do it once per project.
 
-> Don't `pip install pyspark` or `mlflow`. Both come with the runtime and the Spark add-on.
+> Don't `pip install mlflow`. It comes with the runtime.
 
 ---
 
@@ -109,13 +109,13 @@ Click **Submit**. New sessions pick up the variables; restart any session that's
 
 This step generates a synthetic dataset of IoT events from a fleet of 40 devices: one
 reading per minute for a day, 1,440 rows in total. It saves the data as an **Apache Iceberg**
-table in your own database.
+table in your own database through the Impala connection.
 
 | Column | Description |
 |---|---|
 | `id` | Row id |
 | `device_id` | Device identifier (40 unique devices) |
-| `manufacturer` | One of 3 manufacturers |
+| `manufacturer` | One of 3 manufacturers (fixed per device) |
 | `event_type` | `system ok`, `system malfunction`, `gas below 5%` or `tires low` |
 | `event_ts` | Event timestamp (1-minute interval) |
 | `longitude`, `latitude` | Device location (around Des Moines, IA) |
@@ -139,7 +139,7 @@ The data is written to:
 1. In your Workbench session, open `00_datagen.py`.
 2. Click **Run → Run All**.
 
-### Option B: Run as a Job (recommended)
+### Option B: Run as a Job
 
 1. Go to **Jobs → New Job** and fill in:
 
@@ -148,7 +148,6 @@ The data is written to:
    | Name | `Data Gen - <your user>` |
    | Script | `00_datagen.py` |
    | Editor / Kernel / Edition | Workbench / Python 3.11 / Standard |
-   | Spark add-on | Spark 3.5 |
    | Schedule | Manual |
    | Resource profile | 2 vCPU / 4 GiB |
 
@@ -156,19 +155,26 @@ The data is written to:
 
 ### Expected output
 
-The output ends with your table listing, schema, row count and label balance, similar to:
-
 ```
+User id:         jdoe
+Data Connection: Base Cluster - Impala
+Target table:    logistics_mlops_jdoe.iot_fleet_jdoe
+
+Generated 1440 rows
+
+Dropping database (if exists): logistics_mlops_jdoe
+Creating database: logistics_mlops_jdoe
+Creating Iceberg table (if not exists): logistics_mlops_jdoe.iot_fleet_jdoe
+  inserted rows 1-500 of 1440
+  inserted rows 501-1000 of 1440
+  inserted rows 1001-1440 of 1440
+
+Validating logistics_mlops_jdoe.iot_fleet_jdoe
 Row count: 1440
-+---+---------------+--------------+------------+-------------------+...
-| id|      device_id|  manufacturer|  event_type|           event_ts|...
-...
-+-----------+-----+
-|iot_failure|count|
-+-----------+-----+
-|          0| ~1300|
-|          1| ~140|
-+-----------+-----+
+...                    <- 5 sample rows
+ iot_failure     n
+           0  ~1300
+           1  ~140
 ```
 
 ### Troubleshooting
@@ -176,9 +182,10 @@ Row count: 1440
 | Error | Fix |
 |---|---|
 | `CONNECTION_NAME is not set` | Add the variable in Project Settings → Advanced, then start a **new** session |
-| `ModuleNotFoundError: dbldatagen` | Run `pip3 install -r requirements.txt` (Step 0.3) |
-| `ModuleNotFoundError: pyspark` | The session or job has no Spark add-on. Restart it with Spark 3.5 enabled |
-| Connection not found / permission denied | Check the Data Connection name with your workshop lead, and confirm you have access to it |
+| `ModuleNotFoundError: pandas` / `numpy` | Run `pip3 install -r requirements.txt` (Step 0.3) |
+| `ModuleNotFoundError: impala` | Run `pip3 install impyla` |
+| Connection not found | Check `CONNECTION_NAME` exactly matches the name in Project Settings → Data Connections, including spaces and capitals |
+| Permission / authorization error on `CREATE DATABASE` | Your user needs create rights on the data lake. Ask your AWC admin |
 
 ---
 

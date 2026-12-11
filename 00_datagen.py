@@ -43,7 +43,8 @@
 Step 1: Generate synthetic IoT fleet data into a per-user Iceberg table.
 
 Run in a Workbench session (Run > Run All) or as a Job.
-Requires the CONNECTION_NAME project environment variable.
+Requires the CONNECTION_NAME project environment variable
+(the Impala Data Connection, e.g. "Base Cluster - Impala").
 
 WARNING: each run drops and recreates your own database
 (logistics_mlops_<user>), so the table always starts fresh.
@@ -56,26 +57,25 @@ def main():
     config = get_config()
     print(f"User id:         {config.username}")
     print(f"Data Connection: {config.connection_name}")
-    print(f"Target table:    {config.table_fqn}")
+    print(f"Target table:    {config.table_fqn}\n")
 
     datagen = IotDataGen(config)
 
-    # 1. Spark session via the Data Connection
-    spark = datagen.createSparkConnection()
-
-    # 2. Generate data
-    df = datagen.dataGen(spark)
+    # 1. Generate data (pandas)
+    df = datagen.dataGen()
     df = datagen.addCorrelatedColumn(df)
+    print(f"Generated {len(df)} rows\n")
 
-    # 3. Reset the participant's database
-    datagen.dropDatabase(spark)
-    datagen.createDatabase(spark)
+    # 2. Reset the participant's database (via Impala)
+    datagen.dropDatabase()
+    datagen.createDatabase()
 
-    # 4. Write the Iceberg table
-    datagen.createOrAppend(spark, df)
+    # 3. Create the Iceberg table and load the data
+    datagen.createTable()
+    datagen.insertRows(df)
 
-    # 5. Validate
-    datagen.validateTable(spark)
+    # 4. Validate
+    datagen.validateTable()
 
 
 if __name__ == "__main__":

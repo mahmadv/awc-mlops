@@ -24,8 +24,8 @@ end-to-end using only the `README.md`.
 | Use case and data | Same as the baseline: synthetic IoT fleet data, XGBoost classifier predicting `iot_failure` |
 | Repo layout | Same file names as the baseline repo |
 | Python | 3.11 runtime (baseline was 3.9) |
-| Spark | Spark 3.4+ add-on (3.5 preferred). PySpark only supports Python 3.11 from 3.4 onward, so the baseline's 3.2 won't work |
-| Storage | Iceberg tables through an AI Workbench Data Connection. The baseline's `s3a://` `STORAGE` value was unused and is removed |
+| Data access | **Impala Data Connection** (`Base Cluster - Impala`), no Spark. The AWC project only offers an Impala connection, so data is generated with pandas and written to Iceberg through Impala SQL |
+| Storage | Iceberg tables (`STORED AS ICEBERG`) through the Impala connection. The baseline's `s3a://` `STORAGE` value was unused and is removed |
 | Config | No hardcoded environment values. Participants set project environment variables instead of editing code |
 | Platform APIs | `cmlapi` (APIv2) replaces the legacy `cmlbootstrap` (APIv1) |
 | MLflow | Use the runtime's preinstalled `mlflow`. Do not pin it in `requirements.txt` |
@@ -37,7 +37,7 @@ end-to-end using only the `README.md`.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `CONNECTION_NAME` | Yes | Name of the Spark Data Connection to the GCP data lake |
+| `CONNECTION_NAME` | Yes | Name of the Impala Data Connection, e.g. `Base Cluster - Impala` |
 | `PROJECT_USER` | No | Overrides the user id used to name your database, table, experiment and model. Defaults to the platform-provided `PROJECT_OWNER` |
 
 **Per-user naming** (the user id is lowercased, and any character other than `[a-z0-9_]` becomes `_`):
@@ -70,25 +70,28 @@ instructions into the README, then move on.
 ## Step 1: data generation
 
 **Baseline behaviour (kept):**
-- `dbldatagen` builds 1,440 rows (one per minute for a day) for 40 devices.
+- 1,440 rows (one per minute for a day) for 40 devices.
 - Columns: `id`, `device_id`, `manufacturer`, `event_type`, `event_ts`, `longitude`, `latitude`, `iot_signal_1` to `iot_signal_4`, and the label `iot_failure` (about 10% positive).
 - `iot_signal_2` = `iot_signal_1` + a random 0, 1 or 2.
 - Each run drops and recreates the user's database, then writes an Iceberg table.
 
 **Changes from the baseline:**
-1. Python 3.11 and Spark 3.5 compatible pins in `requirements.txt`. Unused packages are dropped.
-2. `CONNECTION_NAME` comes from an environment variable instead of being hardcoded. The unused `STORAGE` is removed.
-3. The `IotDataGen` class lives once in `utils.py` instead of being duplicated across files.
-4. Removed unused imports. The bare `try/except` is replaced by an explicit `spark.catalog.tableExists` check.
-5. The correlated column uses a native Spark expression instead of a Python UDF (same result, faster, no UDF serialisation).
+1. **Spark and `dbldatagen` are replaced by pandas/numpy plus Impala.** Only an Impala connection is available. The same value ranges and distributions are reproduced in pandas, and the table is created with `CREATE TABLE ... STORED AS ICEBERG`, then loaded with batched `INSERT ... VALUES` (500 rows per statement).
+2. Device ids use a fixed seed, so later batches (`03_newbatch.py`) reuse the same fleet.
+3. Python 3.11 compatible pins in `requirements.txt`. Unused packages are dropped.
+4. `CONNECTION_NAME` comes from an environment variable instead of being hardcoded. The unused `STORAGE` is removed.
+5. The `IotDataGen` class lives once in `utils.py` instead of being duplicated across files.
 6. User ids are sanitised so database and table names are always valid.
-7. A validation step prints the schema, row count, sample rows and label balance.
+7. A validation step prints the row count, sample rows and label balance.
+8. `longitude` and `latitude` are `DOUBLE` instead of `FLOAT`, which avoids implicit-cast issues on Impala inserts.
+
+**Tested locally** against a mocked Impala connection. Not yet run on AWC.
 
 ## Open questions
 
 - [ ] Exact AWC console names and paths (Projects, Runtimes, Data Connections, Model Deployments). Verify against the UI and update the README.
-- [ ] Data Connection name in the AWC GCP environment.
-- [ ] Which Spark versions the Python 3.11 runtime offers.
+- [x] Data Connection name in the AWC GCP environment: `Base Cluster - Impala` (Impala only, no Spark).
 - [ ] Does the AWC workspace have internet access for `pip install` (PyPI)?
-- [ ] Git remote URL for the final repo, used in README Step 0.
+- [ ] Is `impyla` preinstalled in the Python 3.11 runtime? `cml.data_v1` needs it for Impala.
+- [x] Git remote URL: https://github.com/mahmadv/awc-mlops
 - [ ] What `07_cml_prds.py` does in the baseline, and whether to keep it.
