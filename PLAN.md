@@ -1,0 +1,94 @@
+# AWC MLOps HOL: Build Plan
+
+Working plan for rebuilding the MLflow part of the Cloudera Logistics MLOps Hands-On Lab
+for **Cloudera Anywhere Cloud (AWC)** on **GCP**, one step at a time.
+
+## Goal
+
+A self-contained repo that someone else can import into AWC as a project and follow
+end-to-end using only the `README.md`.
+
+## Baseline
+
+| Repo | Role |
+|---|---|
+| [pdefusco/CML_MLOps_Logistics_HOL](https://github.com/pdefusco/CML_MLOps_Logistics_HOL?tab=readme-ov-file#part-2-mlops-with-mlflow) | Lab instructions (Part 2: MLOps with MLflow) |
+| [pdefusco/CML_MLOps_Logistics_Mlflow](https://github.com/pdefusco/CML_MLOps_Logistics_Mlflow) | Code we are porting |
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Platform | Cloudera Anywhere Cloud (AWC), AI Workbench, on GCP |
+| Scope | MLflow-centric rebuild of Part 2 only, implemented step by step |
+| Use case and data | Same as the baseline: synthetic IoT fleet data, XGBoost classifier predicting `iot_failure` |
+| Repo layout | Same file names as the baseline repo |
+| Python | 3.11 runtime (baseline was 3.9) |
+| Spark | Spark 3.4+ add-on (3.5 preferred). PySpark only supports Python 3.11 from 3.4 onward, so the baseline's 3.2 won't work |
+| Storage | Iceberg tables through an AI Workbench Data Connection. The baseline's `s3a://` `STORAGE` value was unused and is removed |
+| Config | No hardcoded environment values. Participants set project environment variables instead of editing code |
+| Platform APIs | `cmlapi` (APIv2) replaces the legacy `cmlbootstrap` (APIv1) |
+| MLflow | Use the runtime's preinstalled `mlflow`. Do not pin it in `requirements.txt` |
+| Licensing | Keep the original Cloudera AGPL-3.0 header and attribution to Paul de Fusco in ported files |
+
+## Conventions
+
+**Project environment variables** (Project Settings → Advanced):
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `CONNECTION_NAME` | Yes | Name of the Spark Data Connection to the GCP data lake |
+| `PROJECT_USER` | No | Overrides the user id used to name your database, table, experiment and model. Defaults to the platform-provided `PROJECT_OWNER` |
+
+**Per-user naming** (the user id is lowercased, and any character other than `[a-z0-9_]` becomes `_`):
+
+| Object | Name |
+|---|---|
+| Database | `logistics_mlops_<user>` |
+| Table | `iot_fleet_<user>` |
+
+Shared helpers and config live in `utils.py`. Numbered scripts are thin entry points that can
+run in a Workbench session or as a Job.
+
+## Roadmap
+
+| Step | File(s) | Content | Status |
+|---|---|---|---|
+| 0 | `README.md`, `requirements.txt` | Project setup: create project from git, Python 3.11 runtime, environment variables, `pip install` | In progress |
+| 1 | `00_datagen.py`, `utils.py` | Generate synthetic IoT data into a per-user Iceberg table | Built, not yet tested on AWC |
+| 2 | `01_train_xgboost.py` | Train XGBoost and log params, metrics and the model to MLflow Tracking | Not started |
+| 3 | `02_api_deployment.py` | Register the model in the Model Registry and deploy it as a Model endpoint via APIv2 | Not started |
+| 4 | `03_newbatch.py` | Append a new batch of data to the Iceberg table | Not started |
+| 5 | `04_train_xgboost.py` | Retrain on the new data and compare runs in MLflow | Not started |
+| 6 | `05_api_redeployment.py` | Redeploy the endpoint with the new model version | Not started |
+| 7 | `06_model_simulation.py` | Send simulated requests to the endpoint | Not started |
+| 8 | `07_cml_prds.py` | Review baseline purpose first | Not started |
+
+Each step follows the same loop: build it, run it on AWC, fix what breaks, write the exact
+instructions into the README, then move on.
+
+## Step 1: data generation
+
+**Baseline behaviour (kept):**
+- `dbldatagen` builds 1,440 rows (one per minute for a day) for 40 devices.
+- Columns: `id`, `device_id`, `manufacturer`, `event_type`, `event_ts`, `longitude`, `latitude`, `iot_signal_1` to `iot_signal_4`, and the label `iot_failure` (about 10% positive).
+- `iot_signal_2` = `iot_signal_1` + a random 0, 1 or 2.
+- Each run drops and recreates the user's database, then writes an Iceberg table.
+
+**Changes from the baseline:**
+1. Python 3.11 and Spark 3.5 compatible pins in `requirements.txt`. Unused packages are dropped.
+2. `CONNECTION_NAME` comes from an environment variable instead of being hardcoded. The unused `STORAGE` is removed.
+3. The `IotDataGen` class lives once in `utils.py` instead of being duplicated across files.
+4. Removed unused imports. The bare `try/except` is replaced by an explicit `spark.catalog.tableExists` check.
+5. The correlated column uses a native Spark expression instead of a Python UDF (same result, faster, no UDF serialisation).
+6. User ids are sanitised so database and table names are always valid.
+7. A validation step prints the schema, row count, sample rows and label balance.
+
+## Open questions
+
+- [ ] Exact AWC console names and paths (Projects, Runtimes, Data Connections, Model Deployments). Verify against the UI and update the README.
+- [ ] Data Connection name in the AWC GCP environment.
+- [ ] Which Spark versions the Python 3.11 runtime offers.
+- [ ] Does the AWC workspace have internet access for `pip install` (PyPI)?
+- [ ] Git remote URL for the final repo, used in README Step 0.
+- [ ] What `07_cml_prds.py` does in the baseline, and whether to keep it.
