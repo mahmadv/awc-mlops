@@ -12,7 +12,7 @@ on **Cloudera Anywhere Cloud (AWC)**.
 | 0 | n/a | Set up the project |
 | 1 | `00_datagen_file.py` | Create the data |
 | 2 | `01_train_xgboost.py` | Train a model and track it in MLflow |
-| 3 | `02_api_deployment.py`, `02_api_test.py` | Register, deploy and test the model |
+| 3 | `02_api_deployment.py`, `03_api_test.py` | Register, deploy and test the model |
 | 4–7 | *coming soon* | New data, retrain, redeploy, test traffic |
 
 ---
@@ -58,7 +58,7 @@ It prints `Registered model: IOTFailureClf-<user>` and a version number.
 
 **3.3 Test.**
 1. On your deployment page, open the **code sample** and generate an **API key**.
-2. In `02_api_test.py`, fill in `BASE_URL`, `MODEL_NAME` and `API_KEY` from the code sample.
+2. In `03_api_test.py`, fill in `BASE_URL`, `MODEL_NAME` and `API_KEY` from the code sample.
 3. Click **Run → Run All**.
 
 At the end you should see `"data": [0.0, 0.0]`, one answer per device (0 = healthy, 1 = failure).

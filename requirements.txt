@@ -14,5 +14,5 @@ dbldatagen==0.4.0.post1
 scikit-learn==1.5.2
 xgboost==2.1.4
 
-# Testing the deployed model (02_api_test.py)
+# Testing the deployed model (03_api_test.py)
 open-inference-openapi==2.0.0.1
