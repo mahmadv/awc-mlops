@@ -24,8 +24,8 @@ end-to-end using only the `README.md`.
 | Use case and data | Same as the baseline: synthetic IoT fleet data, XGBoost classifier predicting `iot_failure` |
 | Repo layout | Same file names as the baseline repo |
 | Python | 3.11 runtime (baseline was 3.9) |
-| Data access | **Impala Data Connection** (`Base Cluster - Impala`), no Spark. The AWC project only offers an Impala connection, so data is generated with pandas and written to Iceberg through Impala SQL |
-| Storage | Iceberg tables (`STORED AS ICEBERG`) through the Impala connection. The baseline's `s3a://` `STORAGE` value was unused and is removed |
+| Data access | **Main path: a project file** (`data/iot_fleet.csv`, made with pandas by `00_datagen_file.py`), with no login needed. **Optional:** `00_datagen.py` keeps the Spark + Iceberg data lake version |
+| Why the file path | The data lake (Base Cluster) needs Kerberos. Both the Impala connection and Cloudera's own sample failed with `No Kerberos credentials available`. There's no keytab yet, and the user rejected a password-based login |
 | Config | No hardcoded environment values. Participants set project environment variables instead of editing code |
 | Platform APIs | `cmlapi` (APIv2) replaces the legacy `cmlbootstrap` (APIv1) |
 | MLflow | Use the runtime's preinstalled `mlflow`. Do not pin it in `requirements.txt` |
@@ -55,7 +55,7 @@ run in a Workbench session or as a Job.
 | Step | File(s) | Content | Status |
 |---|---|---|---|
 | 0 | `README.md`, `requirements.txt` | Project setup: create project from git, Python 3.11 runtime, environment variables, `pip install` | In progress |
-| 1 | `00_datagen.py`, `utils.py` | Generate synthetic IoT data into a per-user Iceberg table | Built, not yet tested on AWC |
+| 1 | `00_datagen_file.py`, `utils.py` (+ optional `00_datagen.py` Spark) | Generate synthetic IoT data into `data/iot_fleet.csv` | File version tested locally; Spark version to run on AWC to confirm the Kerberos error |
 | 2 | `01_train_xgboost.py` | Train XGBoost and log params, metrics and the model to MLflow Tracking | Not started |
 | 3 | `02_api_deployment.py` | Register the model in the Model Registry and deploy it as a Model endpoint via APIv2 | Not started |
 | 4 | `03_newbatch.py` | Append a new batch of data to the Iceberg table | Not started |
@@ -76,7 +76,7 @@ instructions into the README, then move on.
 - Each run drops and recreates the user's database, then writes an Iceberg table.
 
 **Changes from the baseline:**
-1. **Spark and `dbldatagen` are replaced by pandas/numpy plus Impala.** Only an Impala connection is available. The same value ranges and distributions are reproduced in pandas, and the table is created with `CREATE TABLE ... STORED AS ICEBERG`, then loaded with batched `INSERT ... VALUES` (500 rows per statement).
+1. **Main path: pandas/numpy writing `data/iot_fleet.csv`** (`00_datagen_file.py`), with the same value ranges and distributions as the baseline. The Spark + `dbldatagen` + Iceberg version is kept as `00_datagen.py` (optional; needs Kerberos). An Impala-SQL version was tried (commit `d24838d`) and failed on Kerberos.
 2. Device ids use a fixed seed, so later batches (`03_newbatch.py`) reuse the same fleet.
 3. Python 3.11 compatible pins in `requirements.txt`. Unused packages are dropped.
 4. `CONNECTION_NAME` comes from an environment variable instead of being hardcoded. The unused `STORAGE` is removed.
@@ -92,6 +92,7 @@ instructions into the README, then move on.
 - [ ] Exact AWC console names and paths (Projects, Runtimes, Data Connections, Model Deployments). Verify against the UI and update the README.
 - [x] Data Connection name in the AWC GCP environment: `Base Cluster - Impala` (Impala only, no Spark).
 - [ ] Does the AWC workspace have internet access for `pip install` (PyPI)?
-- [ ] Is `impyla` preinstalled in the Python 3.11 runtime? `cml.data_v1` needs it for Impala.
+- [x] `impyla` is preinstalled in the Python 3.11 runtime.
+- [ ] Data lake access: get a Kerberos keytab for `mvaliji@OLYMPUS.CLOUDERA.COM` (upload in User Settings → Hadoop Authentication), or ask the admin to enable JWT on the Impala connection. The workspace krb5.conf is at `/var/lib/cdsw/client-config/kerberos/krb5.conf`.
 - [x] Git remote URL: https://github.com/mahmadv/awc-mlops
 - [ ] What `07_cml_prds.py` does in the baseline, and whether to keep it.

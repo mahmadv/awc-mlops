@@ -40,42 +40,89 @@
 #***************************************************************************/
 
 """
-Step 1: Generate synthetic IoT fleet data into a per-user Iceberg table.
+Step 1 (Spark / data lake version): generate IoT data with Spark and save it
+as an Iceberg table in the data lake. Same logic as the original baseline.
 
-Run in a Workbench session (Run > Run All) or as a Job.
-Requires the CONNECTION_NAME project environment variable
-(the Impala Data Connection, e.g. "Base Cluster - Impala").
+Needs a session with the Spark add-on enabled (Spark 3.4+ for Python 3.11).
+Spark session:
+  - if SPARK_CONNECTION_NAME is set, uses that Spark Data Connection
+  - otherwise uses the session's default Spark configuration
 
-WARNING: each run drops and recreates your own database
-(logistics_mlops_<user>), so the table always starts fresh.
+WARNING: each run drops and recreates your own database.
 """
 
-from utils import IotDataGen, get_config
+import dbldatagen as dg
+from pyspark.sql import SparkSession
+from pyspark.sql import functions as F
+from pyspark.sql.types import IntegerType
+
+import os
+from utils import EVENT_TYPES, MANUFACTURERS, get_username
+
+USERNAME = get_username()
+DBNAME = f"logistics_mlops_{USERNAME}"
+TABLE = f"{DBNAME}.iot_fleet_{USERNAME}"
+
+
+def create_spark_session() -> SparkSession:
+    conn_name = os.environ.get("SPARK_CONNECTION_NAME")
+    if conn_name:
+        import cml.data_v1 as cmldata
+        print(f"Using Spark Data Connection: {conn_name}")
+        return cmldata.get_connection(conn_name).get_spark_session()
+
+    print("Using the session's default Spark configuration")
+    return (SparkSession.builder
+            .appName(f"iot-datagen-{USERNAME}")
+            .config("spark.executor.cores", "2")
+            .config("spark.executor.memory", "4g")
+            .getOrCreate())
+
+
+def generate_data(spark: SparkSession, data_rows: int = 1440):
+    spec = (
+        dg.DataGenerator(spark, name="device_data_set", rows=data_rows, partitions=1)
+        .withIdOutput()
+        .withColumn("internal_device_id", "long", minValue=0x1000000000000,
+                    uniqueValues=int(data_rows / 36), omit=True, baseColumnType="hash")
+        .withColumn("device_id", "string", format="0x%013x", baseColumn="internal_device_id")
+        .withColumn("manufacturer", "string", values=MANUFACTURERS, baseColumn="internal_device_id")
+        .withColumn("event_type", "string", values=EVENT_TYPES, random=True)
+        .withColumn("event_ts", "timestamp", begin="2023-12-01 01:00:00",
+                    end="2023-12-01 23:59:00", interval="1 minute", random=False)
+        .withColumn("longitude", "float", expr="rand() + -93.6295")
+        .withColumn("latitude", "float", expr="rand() + 41.5949")
+        .withColumn("iot_signal_1", "integer", minValue=1, maxValue=10, random=True)
+        .withColumn("iot_signal_3", "integer", minValue=50, maxValue=55, random=True)
+        .withColumn("iot_signal_4", "integer", minValue=100, maxValue=107, random=True)
+        .withColumn("iot_failure", "integer", values=[0, 1], weights=[9, 1], random=True)
+    )
+    df = spec.build()
+    # iot_signal_2 = iot_signal_1 + random integer in [0, 2]
+    return df.withColumn("iot_signal_2",
+                         (F.col("iot_signal_1") + F.floor(F.rand() * 3)).cast(IntegerType()))
 
 
 def main():
-    config = get_config()
-    print(f"User id:         {config.username}")
-    print(f"Data Connection: {config.connection_name}")
-    print(f"Target table:    {config.table_fqn}\n")
+    print(f"Target table: {TABLE}\n")
+    spark = create_spark_session()
 
-    datagen = IotDataGen(config)
+    df = generate_data(spark)
+    print(f"Generated {df.count()} rows\n")
 
-    # 1. Generate data (pandas)
-    df = datagen.dataGen()
-    df = datagen.addCorrelatedColumn(df)
-    print(f"Generated {len(df)} rows\n")
+    print(f"Dropping and recreating database {DBNAME}")
+    spark.sql(f"DROP DATABASE IF EXISTS {DBNAME} CASCADE")
+    spark.sql(f"CREATE DATABASE {DBNAME}")
 
-    # 2. Reset the participant's database (via Impala)
-    datagen.dropDatabase()
-    datagen.createDatabase()
+    print(f"Writing Iceberg table {TABLE}")
+    (df.writeTo(TABLE)
+       .using("iceberg")
+       .tableProperty("write.format.default", "parquet")
+       .createOrReplace())
 
-    # 3. Create the Iceberg table and load the data
-    datagen.createTable()
-    datagen.insertRows(df)
-
-    # 4. Validate
-    datagen.validateTable()
+    result = spark.table(TABLE)
+    print(f"Row count: {result.count()}")
+    result.show(5, truncate=False)
 
 
 if __name__ == "__main__":

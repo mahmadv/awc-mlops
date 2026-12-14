@@ -1,12 +1,14 @@
 # Python 3.11 runtime on Cloudera Anywhere Cloud (AI Workbench)
 #
-# Do NOT add mlflow or cml here. They come with the runtime, and installing
-# them with pip would shadow the platform-provided versions.
+# Do NOT add pyspark or mlflow here. They come with the runtime / Spark add-on.
 
-# Data handling
+# Data
 numpy==1.26.4
 pandas==2.2.3
 pyarrow==17.0.0
+
+# Spark data generation (00_datagen.py only)
+dbldatagen==0.4.0.post1
 
 # Model training (Step 2 onward)
 scikit-learn==1.5.2
