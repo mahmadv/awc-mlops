@@ -98,4 +98,5 @@ instructions into the README, then move on.
 - [ ] What `07_cml_prds.py` does in the baseline, and whether to keep it.
 - [x] Cloudera AI Inference instance exists and is running (`goes02-inference`). It has two tabs: **Model Deployments** (running models) and **Endpoints** (a stable URL through the AI gateway that routes to a deployment).
 - [x] Where Inference gets models from: its **Deploy model** list is the model registry. Registering a run's model in Workbench (Experiments → run → Artifacts → Register Model) makes it show up there. Verified by hand with `IOTFailureClf-mvaliji`.
+- [x] The AI Inference deploy failed with `No shape found in MLflow input`: it converts MLflow models to Triton and needs a **tensor** signature, not a column one. Fix: `01_train_xgboost.py` trains on a float32 numpy array, so the signature is `float32 [-1, 4]`.
 - [ ] Deploying by script: the Inference service API needs a login token. Check whether the Workbench session provides one (e.g. `/tmp/jwt`).

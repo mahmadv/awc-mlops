@@ -50,6 +50,7 @@ import hashlib
 
 import mlflow
 import mlflow.xgboost
+import numpy as np
 from mlflow.models import infer_signature
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
@@ -79,7 +80,10 @@ def file_md5(path) -> str:
 def main():
     # 1. Load data
     df = load_data()
-    X, y = df[FEATURES], df[TARGET]
+    # Plain grid of numbers (rows x 4 signals), not a table with column names.
+    # The AI Inference service needs this to know the input size.
+    X = df[FEATURES].to_numpy(dtype=np.float32)
+    y = df[TARGET].to_numpy()
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.3, stratify=y, random_state=42
     )
@@ -110,7 +114,7 @@ def main():
             model,
             artifact_path="artifacts",
             signature=infer_signature(X_test, y_pred),
-            input_example=X_test.head(3),
+            input_example=X_test[:3],
         )
 
     # 3. Summary
