@@ -57,7 +57,7 @@ run in a Workbench session or as a Job.
 | 0 | `README.md`, `requirements.txt` | Project setup: create project from git, Python 3.11 runtime, environment variables, `pip install` | In progress |
 | 1 | `00_datagen_file.py`, `utils.py` (+ optional `00_datagen.py` Spark) | Generate synthetic IoT data into `data/iot_fleet.csv` | File version tested locally; Spark version to run on AWC to confirm the Kerberos error |
 | 2 | `01_train_xgboost.py` | Train XGBoost on `data/iot_fleet.csv` and log params, metrics, tags (data md5, row count) and the model (with signature) to MLflow | Built; logic tested locally with a stand-in model (no libomp on the Mac). To run on AWC |
-| 3 | `02_api_deployment.py` | Register the model in the Model Registry and deploy it as a Model endpoint via APIv2 | Not started |
+| 3 | `02_api_deployment.py` | Register the model, then deploy it. **AWC change:** Workbench no longer deploys models. Deployment moves to a **Cloudera AI Inference service** app (AWC Console → Apps → Model Deployments) | **Plan:** first the script registers (`mlflow.register_model`) and you deploy by clicking. Then try a script-only deploy (needs an access key). Registration is built and tested locally (v1 then v2); not yet run on AWC |
 | 4 | `03_newbatch.py` | Append a new batch of data to the Iceberg table | Not started |
 | 5 | `04_train_xgboost.py` | Retrain on the new data and compare runs in MLflow | Not started |
 | 6 | `05_api_redeployment.py` | Redeploy the endpoint with the new model version | Not started |
@@ -96,3 +96,6 @@ instructions into the README, then move on.
 - [ ] Data lake access: get a Kerberos keytab for `mvaliji@OLYMPUS.CLOUDERA.COM` (upload in User Settings → Hadoop Authentication), or ask the admin to enable JWT on the Impala connection. The workspace krb5.conf is at `/var/lib/cdsw/client-config/kerberos/krb5.conf`.
 - [x] Git remote URL: https://github.com/mahmadv/awc-mlops
 - [ ] What `07_cml_prds.py` does in the baseline, and whether to keep it.
+- [x] Cloudera AI Inference instance exists and is running (`goes02-inference`). It has two tabs: **Model Deployments** (running models) and **Endpoints** (a stable URL through the AI gateway that routes to a deployment).
+- [x] Where Inference gets models from: its **Deploy model** list is the model registry. Registering a run's model in Workbench (Experiments → run → Artifacts → Register Model) makes it show up there. Verified by hand with `IOTFailureClf-mvaliji`.
+- [ ] Deploying by script: the Inference service API needs a login token. Check whether the Workbench session provides one (e.g. `/tmp/jwt`).

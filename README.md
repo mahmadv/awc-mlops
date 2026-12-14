@@ -18,7 +18,7 @@ experiments with MLflow, deploy the model as an API, then retrain and redeploy i
 | 0 | n/a | [Set up your project](#step-0-project-setup) |
 | 1 | `00_datagen_file.py` | [Generate the IoT data](#step-1-generate-iot-data) |
 | 2 | `01_train_xgboost.py` | [Train a model and track it with MLflow](#step-2-train-a-model-with-mlflow) |
-| 3 | `02_api_deployment.py` | Deploy the model as an API *(coming soon)* |
+| 3 | `02_api_deployment.py` | [Register and deploy the model](#step-3-register-and-deploy-the-model) |
 | 4 | `03_newbatch.py` | Add a new batch of data *(coming soon)* |
 | 5 | `04_train_xgboost.py` | Retrain and compare *(coming soon)* |
 | 6 | `05_api_redeployment.py` | Redeploy the model *(coming soon)* |
@@ -31,6 +31,7 @@ experiments with MLflow, deploy the model as an API, then retrain and redeploy i
 | `00_datagen_file.py` | **Step 1.** Creates the data and saves it to `data/iot_fleet.csv` |
 | `00_datagen.py` | Optional Step 1 with Spark. Saves to the data lake and needs a cluster login (see below) |
 | `01_train_xgboost.py` | **Step 2.** Trains the model and records it in MLflow |
+| `02_api_deployment.py` | **Step 3.** Registers the latest model so it can be deployed |
 | `utils.py` | Helper code used by the scripts. You don't run or edit it |
 | `data/iot_fleet.csv` | The generated data |
 | `requirements.txt` | Python packages to install |
@@ -47,7 +48,7 @@ experiments with MLflow, deploy the model as an API, then retrain and redeploy i
    ```
    https://github.com/mahmadv/awc-mlops.git
    ```
-4. **Runtimes:** add **Workbench, Python 3.11, Standard**.
+4. **Runtimes:** add **Workbench, Python 3.11, Hardened**.
 5. Click **Create Project**.
 
 ### 0.2 Start a session and install packages
@@ -58,7 +59,7 @@ experiments with MLflow, deploy the model as an API, then retrain and redeploy i
    |---|---|
    | Editor | Workbench |
    | Kernel | Python 3.11 |
-   | Edition | Standard |
+   | Edition | Hardened |
    | Spark | Off |
    | Resource profile | 2 vCPU / 4 GiB |
 
@@ -157,6 +158,44 @@ precision: ...
 
 **Try it:** change a value in `PARAMS` at the top of the script, e.g. `max_depth: 6`, and run it
 again. Then compare the two runs on the Experiments page.
+
+---
+
+## Step 3: Register and deploy the model
+
+**Script:** `02_api_deployment.py`
+
+> **AWC change:** Workbench no longer runs model APIs. You register the model in Workbench,
+> then deploy it in a separate app, **Cloudera AI Inference**.
+
+### 3.1 Register the model
+
+The script takes your **latest** training run and saves its model in the registry as
+**`IOTFailureClf-<user>`**. Each time you run it, a new version is added (v1, v2, ...).
+
+1. In your session, open `02_api_deployment.py`.
+2. Click **Run → Run All**.
+
+**Expected output:**
+
+```
+Experiment: xgb-iot-fail-<user>
+Latest run: <a long id>
+
+Registered model: IOTFailureClf-<user>
+Version:          1
+
+Next: deploy it in Cloudera AI Inference (see README, Step 3).
+```
+
+> If you already registered the model by hand, you'll see version 2. That's fine.
+
+**Check it:** go to the **AWC Console → Apps → Cloudera AI Inference → Model Deployments →
+Deploy model**. `IOTFailureClf-<user>` should be in the list. Don't deploy yet.
+
+### 3.2 Deploy the model
+
+*(coming next)*
 
 ---
 
