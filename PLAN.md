@@ -56,7 +56,7 @@ run in a Workbench session or as a Job.
 |---|---|---|---|
 | 0 | `README.md`, `requirements.txt` | Project setup: create project from git, Python 3.11 runtime, environment variables, `pip install` | In progress |
 | 1 | `00_datagen_file.py`, `utils.py` (+ optional `00_datagen.py` Spark) | Generate synthetic IoT data into `data/iot_fleet.csv` | File version tested locally; Spark version to run on AWC to confirm the Kerberos error |
-| 2 | `01_train_xgboost.py` | Train XGBoost and log params, metrics and the model to MLflow Tracking | Not started |
+| 2 | `01_train_xgboost.py` | Train XGBoost on `data/iot_fleet.csv` and log params, metrics, tags (data md5, row count) and the model (with signature) to MLflow | Built; logic tested locally with a stand-in model (no libomp on the Mac). To run on AWC |
 | 3 | `02_api_deployment.py` | Register the model in the Model Registry and deploy it as a Model endpoint via APIv2 | Not started |
 | 4 | `03_newbatch.py` | Append a new batch of data to the Iceberg table | Not started |
 | 5 | `04_train_xgboost.py` | Retrain on the new data and compare runs in MLflow | Not started |

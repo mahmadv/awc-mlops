@@ -17,7 +17,7 @@ experiments with MLflow, deploy the model as an API, then retrain and redeploy i
 |---|---|---|
 | 0 | n/a | [Set up your project](#step-0-project-setup) |
 | 1 | `00_datagen_file.py` | [Generate the IoT data](#step-1-generate-iot-data) |
-| 2 | `01_train_xgboost.py` | Train a model and track it with MLflow *(coming soon)* |
+| 2 | `01_train_xgboost.py` | [Train a model and track it with MLflow](#step-2-train-a-model-with-mlflow) |
 | 3 | `02_api_deployment.py` | Deploy the model as an API *(coming soon)* |
 | 4 | `03_newbatch.py` | Add a new batch of data *(coming soon)* |
 | 5 | `04_train_xgboost.py` | Retrain and compare *(coming soon)* |
@@ -30,6 +30,7 @@ experiments with MLflow, deploy the model as an API, then retrain and redeploy i
 |---|---|
 | `00_datagen_file.py` | **Step 1.** Creates the data and saves it to `data/iot_fleet.csv` |
 | `00_datagen.py` | Optional Step 1 with Spark. Saves to the data lake and needs a cluster login (see below) |
+| `01_train_xgboost.py` | **Step 2.** Trains the model and records it in MLflow |
 | `utils.py` | Helper code used by the scripts. You don't run or edit it |
 | `data/iot_fleet.csv` | The generated data |
 | `requirements.txt` | Python packages to install |
@@ -114,6 +115,48 @@ This is the original Spark approach. It saves the data as a table in the data la
 > sets this up.
 
 To try it, start a session with **Spark enabled** and run `00_datagen.py`.
+
+---
+
+## Step 2: Train a model with MLflow
+
+**Script:** `01_train_xgboost.py`
+
+This trains an XGBoost model to predict `iot_failure` from the four sensor signals.
+**MLflow** records each run: the settings used, the scores, and the saved model.
+
+1. In your session, open `01_train_xgboost.py`.
+2. Click **Run → Run All**.
+
+**Expected output:**
+
+```
+Loaded 1440 rows from /home/cdsw/data/iot_fleet.csv
+
+Experiment: xgb-iot-fail-<user>
+Run ID:     <a long id>
+
+ accuracy: ~89%
+precision: ...
+   recall: ...
+       f1: ...
+```
+
+> The scores are low because the data is random, so there's no real pattern to learn. That's
+> expected. This lab is about the MLOps workflow, not the model's accuracy.
+
+**See it in MLflow:**
+
+1. Go to your project's **Experiments** page.
+2. Open **`xgb-iot-fail-<user>`** and click the latest run.
+3. You'll see:
+   - **Parameters:** the model settings (`n_estimators`, `max_depth`, ...)
+   - **Metrics:** `accuracy`, `precision`, `recall`, `f1`
+   - **Tags:** which data file was used (`data_md5`) and `row_count`
+   - **Artifacts:** the saved model in the `artifacts` folder
+
+**Try it:** change a value in `PARAMS` at the top of the script, e.g. `max_depth: 6`, and run it
+again. Then compare the two runs on the Experiments page.
 
 ---
 
