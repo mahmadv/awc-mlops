@@ -32,7 +32,7 @@ experiments with MLflow, deploy the model as an API, then retrain and redeploy i
 | `00_datagen.py` | Optional Step 1 with Spark. Saves to the data lake and needs a cluster login (see below) |
 | `01_train_xgboost.py` | **Step 2.** Trains the model and records it in MLflow |
 | `02_api_deployment.py` | **Step 3.** Registers the latest model so it can be deployed |
-| `02_api_test.py` | **Step 3.** Sends test data to your deployed model |
+| `02_api_test.py` | **Step 3.** Sends two test readings to your deployed model |
 | `utils.py` | Helper code used by the scripts. You don't run or edit it |
 | `data/iot_fleet.csv` | The generated data |
 | `requirements.txt` | Python packages to install |
@@ -213,37 +213,36 @@ Deploy model**. `IOTFailureClf-<user>` should be in the list. Don't deploy yet.
 
 **Script:** `02_api_test.py`
 
-The script sends 5 rows of sensor readings to your model and shows its predictions.
+The script sends readings from two devices to your model and prints its answers.
 
-**First, get two things from your deployment page:**
+1. On your deployment page, open the **code sample** and click the button to generate an
+   **API key**. It's copied to your clipboard.
+2. Open `02_api_test.py` and fill in these three lines:
 
-| What | Where |
-|---|---|
-| **URL** | In the code sample, the long `https://...` address ending in `/infer` |
-| **API key** | Click the button to generate an API key. It's copied to your clipboard |
+   | Line | What to put |
+   |---|---|
+   | `BASE_URL` | Everything up to your deployment name, e.g. `https://.../endpoints/iot-failure-<user>` |
+   | `MODEL_NAME` | The id after `/models/`, e.g. `90nb-gqtm-fdnw-zoks` |
+   | `API_KEY` | Your API key (paste it) |
 
-**Then:**
+3. Click **Run → Run All**.
 
-1. Go to **Project Settings → Advanced → Environment Variables** and add
-   `INFERENCE_URL` = the URL. Restart your session afterwards.
-2. In your session, run `02_api_test.py`.
-3. When asked, paste your API key. It stays hidden as you type.
+> Don't commit or push the file with your key in it.
 
-> To avoid pasting the key each time, you can also add it as an environment variable named
-> `CDP_TOKEN`. Keys expire, so generate a new one if you get a `401` error.
-
-**Expected output:**
+**Expected output** (the end):
 
 ```
-Model is ready: <model-id>
-It expects input '...', type FP32, shape [-1, 4]
-
- iot_signal_1  iot_signal_2  iot_signal_3  iot_signal_4  iot_failure  predicted
-            6             7            55           101            0          0
-...
+"outputs": [
+  {
+    ...
+    "data": [0.0, 0.0]
+  }
+]
 ```
 
-`iot_failure` is the real answer and `predicted` is what the model said.
+`data` holds one answer per device: `0` = healthy, `1` = failure.
+
+> Keys expire. If you get a `401` error, generate a new API key.
 
 ---
 

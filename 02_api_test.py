@@ -41,93 +41,52 @@
 
 
 """
-Step 3 (part 3): test the deployed model in Cloudera AI Inference.
+Step 3: test the deployed model in Cloudera AI Inference.
 
-Sends a few rows of sensor readings from data/iot_fleet.csv to your
-deployment and prints the model's prediction next to the real answer.
-
-Needs two values (Project Settings -> Advanced -> Environment Variables,
-or set them in the session before running):
-  INFERENCE_URL  the URL from your deployment's code sample, ending in /infer
-  CDP_TOKEN      your API key (if not set, the script asks for it)
+Fill in BASE_URL and MODEL_NAME from your deployment's code sample,
+paste your API key into API_KEY, then run.
 """
 
 import json
-import os
-import re
-from getpass import getpass
 
 import httpx
-import numpy as np
-from open_inference.openapi.client import ApiError, InferenceRequest, OpenInferenceClient
+from open_inference.openapi.client import InferenceRequest, OpenInferenceClient
 
-from utils import load_data
+# From your deployment's code sample:
+#   https://.../endpoints/<deployment-name>/v2/models/<MODEL_NAME>/infer
+# Replace these two with the values from YOUR deployment.
+BASE_URL = "https://goes02-inference-caii.goes02-inference.demos.cloudera-labs.com/namespaces/c00k-goes02-infer-859422-serving-default/endpoints/iot-failure-mvaliji"
+MODEL_NAME = "90nb-gqtm-fdnw-zoks"
 
-FEATURES = ["iot_signal_1", "iot_signal_2", "iot_signal_3", "iot_signal_4"]
-TARGET = "iot_failure"
-SAMPLE_ROWS = 5
+# Paste your API key from the deployment page (testing only, don't commit it).
+API_KEY = "<paste your API key here>"
 
+headers = {
+    "Authorization": "Bearer " + API_KEY,
+    "Content-Type": "application/json",
+}
+client = OpenInferenceClient(base_url=BASE_URL, httpx_client=httpx.Client(headers=headers))
 
-def read_settings():
-    """Split INFERENCE_URL into the endpoint address and the model id, and get the token."""
-    url = os.environ.get("INFERENCE_URL", "").strip()
-    match = re.match(r"^(https?://.+)/v2/models/([^/]+)(/infer)?/?$", url)
-    if not match:
-        raise SystemExit(
-            "Set INFERENCE_URL to the URL in your deployment's code sample. It looks like\n"
-            "  https://.../endpoints/<deployment-name>/v2/models/<model-id>/infer"
-        )
-    base_url, model_id = match.group(1), match.group(2)
+# Check the model is ready and see what input it expects
+client.check_server_readiness()
+metadata = client.read_model_metadata(MODEL_NAME)
+print(json.dumps(json.loads(metadata.json()), indent=2))
 
-    token = os.environ.get("CDP_TOKEN") or getpass("Paste your API key (hidden): ")
-    return base_url, model_id, token.strip()
+# Send two devices' sensor readings: iot_signal_1 to iot_signal_4
+pred = client.model_infer(
+    MODEL_NAME,
+    request=InferenceRequest(
+        inputs=[
+            {
+                "name": metadata.inputs[0].name,
+                "shape": [2, 4],
+                "datatype": "FP32",
+                "data": [5, 7, 54, 107,
+                         9, 11, 53, 104],
+            }
+        ]
+    ),
+)
 
-
-def main():
-    base_url, model_id, token = read_settings()
-    client = OpenInferenceClient(
-        base_url=base_url,
-        httpx_client=httpx.Client(headers={"Authorization": f"Bearer {token}"}, timeout=60),
-    )
-
-    try:
-        # 1. Is the model up, and what input does it expect?
-        client.check_server_readiness()
-        metadata = client.read_model_metadata(model_id)
-        model_input = metadata.inputs[0]
-        print(f"Model is ready: {model_id}")
-        print(f"It expects input '{model_input.name}', type {model_input.datatype}, "
-              f"shape {model_input.shape}\n")
-
-        # 2. Take a few real rows and send them
-        rows = load_data().sample(SAMPLE_ROWS, random_state=1)
-        numbers = rows[FEATURES].to_numpy(dtype=np.float32)
-        if not model_input.datatype.startswith("FP"):
-            numbers = numbers.astype(np.int64)
-
-        response = client.model_infer(
-            model_id,
-            request=InferenceRequest(inputs=[{
-                "name": model_input.name,
-                "shape": list(numbers.shape),
-                "datatype": model_input.datatype,
-                "data": numbers.flatten().tolist(),
-            }]),
-        )
-    except ApiError as e:
-        hint = {401: "Your API key is wrong or expired. Generate a new one.",
-                403: "Your API key isn't allowed to call this deployment.",
-                404: "Check INFERENCE_URL. The deployment or model id wasn't found."}
-        raise SystemExit(f"Request failed ({e.status_code}): {e.body}\n"
-                         f"{hint.get(e.status_code, '')}")
-
-    # 3. Show the results
-    result = json.loads(response.json())
-    rows["predicted"] = [int(p) for p in result["outputs"][0]["data"]]
-    print(rows[FEATURES + [TARGET, "predicted"]].to_string(index=False))
-    print("\nFull response:")
-    print(json.dumps(result, indent=2))
-
-
-if __name__ == "__main__":
-    main()
+# 0 = healthy, 1 = failure (one per device)
+print(json.dumps(json.loads(pred.json()), indent=2))
