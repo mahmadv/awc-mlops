@@ -32,6 +32,7 @@ experiments with MLflow, deploy the model as an API, then retrain and redeploy i
 | `00_datagen.py` | Optional Step 1 with Spark. Saves to the data lake and needs a cluster login (see below) |
 | `01_train_xgboost.py` | **Step 2.** Trains the model and records it in MLflow |
 | `02_api_deployment.py` | **Step 3.** Registers the latest model so it can be deployed |
+| `02_api_test.py` | **Step 3.** Sends test data to your deployed model |
 | `utils.py` | Helper code used by the scripts. You don't run or edit it |
 | `data/iot_fleet.csv` | The generated data |
 | `requirements.txt` | Python packages to install |
@@ -195,7 +196,54 @@ Deploy model**. `IOTFailureClf-<user>` should be in the list. Don't deploy yet.
 
 ### 3.2 Deploy the model
 
-*(coming next)*
+1. Go to **AWC Console → Apps → Cloudera AI Inference → Model Deployments**.
+2. Click **Deploy model** and pick **`IOTFailureClf-<user>`**, latest version.
+3. Fill in the form:
+
+   | Field | Value |
+   |---|---|
+   | Name | `iot-failure-<user>` |
+   | GPU | None (this small model only needs CPU) |
+   | CPU / memory | The smallest option |
+   | Replicas | 1 |
+
+4. Click **Deploy** and wait until the status is **Ready**.
+
+### 3.3 Test the model
+
+**Script:** `02_api_test.py`
+
+The script sends 5 rows of sensor readings to your model and shows its predictions.
+
+**First, get two things from your deployment page:**
+
+| What | Where |
+|---|---|
+| **URL** | In the code sample, the long `https://...` address ending in `/infer` |
+| **API key** | Click the button to generate an API key. It's copied to your clipboard |
+
+**Then:**
+
+1. Go to **Project Settings → Advanced → Environment Variables** and add
+   `INFERENCE_URL` = the URL. Restart your session afterwards.
+2. In your session, run `02_api_test.py`.
+3. When asked, paste your API key. It stays hidden as you type.
+
+> To avoid pasting the key each time, you can also add it as an environment variable named
+> `CDP_TOKEN`. Keys expire, so generate a new one if you get a `401` error.
+
+**Expected output:**
+
+```
+Model is ready: <model-id>
+It expects input '...', type FP32, shape [-1, 4]
+
+ iot_signal_1  iot_signal_2  iot_signal_3  iot_signal_4  iot_failure  predicted
+            6             7            55           101            0          0
+...
+```
+
+`iot_failure` is the real answer and `predicted` is what the model said.
 
 ---
 
