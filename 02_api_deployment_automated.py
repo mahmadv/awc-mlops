@@ -44,7 +44,9 @@
 Step 3 (by script): register the latest model AND deploy it to Cloudera AI
 Inference, with no clicking.
 
-Fill in API_KEY (from your AI Inference deployment page), then run.
+NOT WORKING YET: the deploy step fails with a 401 because no key AWC gives
+users is accepted for deploying. See "Notes for instructors" in the README.
+Use 02_api_deployment_manual.py instead.
 """
 
 import json

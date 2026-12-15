@@ -12,7 +12,7 @@ on **Cloudera Anywhere Cloud (AWC)**.
 | 0 | n/a | Set up the project |
 | 1 | `00_datagen_file.py` | Create the data |
 | 2 | `01_train_xgboost.py` | Train a model and track it in MLflow |
-| 3 | `02_api_deployment_manual.py` (or `_automated.py`), `03_api_test.py` | Register, deploy and test the model |
+| 3 | `02_api_deployment_manual.py`, `03_api_test.py` | Register, deploy and test the model |
 | 4–7 | *coming soon* | New data, retrain, redeploy, test traffic |
 
 ---
@@ -78,6 +78,14 @@ At the end you should see `"data": [0.0, 0.0]`, one answer per device (0 = healt
 - **AI Inference needs the model input as a grid of numbers** (float32, 4 columns), not a table.
   `01_train_xgboost.py` saves it that way. Otherwise the deploy fails with
   `No shape found in MLflow input`.
+- **Deploying by script doesn't work yet.** `02_api_deployment_automated.py` registers the model
+  and finds its ID, but the deploy request fails with
+  `401 ... not accepted for the model registry`. Deploying needs a login token, and none of the
+  keys AWC gives users is accepted:
+  - the deployment API key, a Workbench API key and an AWC API key were all rejected
+  - the `cdp` tool, which Cloudera's docs use to get a token, can't read AWC access/secret keys
+
+  Until AWC supports this, deploy by hand (Step 3.2).
 - `utils.py` is shared helper code. Participants don't need to open it.
 
 ## Credits
