@@ -12,7 +12,7 @@ on **Cloudera Anywhere Cloud (AWC)**.
 | 0 | n/a | Set up the project |
 | 1 | `00_datagen_file.py` | Create the data |
 | 2 | `01_train_xgboost.py` | Train a model and track it in MLflow |
-| 3 | `02_api_deployment.py`, `03_api_test.py` | Register, deploy and test the model |
+| 3 | `02_api_deployment_manual.py` (or `_automated.py`), `03_api_test.py` | Register, deploy and test the model |
 | 4–7 | *coming soon* | New data, retrain, redeploy, test traffic |
 
 ---
@@ -47,7 +47,7 @@ You'll find its settings, scores and the saved model.
 
 ## Step 3: Register, deploy and test
 
-**3.1 Register.** Open `02_api_deployment.py` and click **Run → Run All**.
+**3.1 Register.** Open `02_api_deployment_manual.py` and click **Run → Run All**.
 It prints `Registered model: IOTFailureClf-<user>` and a version number.
 
 **3.2 Deploy.**
